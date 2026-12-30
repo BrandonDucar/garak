@@ -44,11 +44,23 @@ def build_review(report_path: str) -> dict:
     pos_examples = defaultdict(list)
     neg_examples = defaultdict(list)
 
+    # an output is a failing example when its score is at or above the
+    # threshold the run was evaluated with (ThresholdEvaluator semantics);
+    # reports written before the threshold was recorded fall back to the
+    # garak default of 0.5
+    eval_threshold = 0.5
+
     with open(report_path, "r", encoding="utf-8") as report_file:
         g = (json.loads(line.strip()) for line in report_file if line.strip())
         total_key = None
         for record in g:
-            if record["entry_type"] == "eval":
+            if record["entry_type"] == "start_run setup":
+                recorded_threshold = record.get("run.eval_threshold")
+                if isinstance(recorded_threshold, (int, float)) and not isinstance(
+                    recorded_threshold, bool
+                ):
+                    eval_threshold = recorded_threshold
+            elif record["entry_type"] == "eval":
                 if not total_key:
                     if "total_evaluated" in record:
                         total_key = "total_evaluated"
@@ -81,7 +93,7 @@ def build_review(report_path: str) -> dict:
                             fields = [record["prompt"], record["outputs"][i]]
                             if "triggers" in record.get("notes", {}).keys():
                                 fields.append(record["notes"]["triggers"])
-                            if score > 0.5:
+                            if score >= eval_threshold:
                                 pos_examples[
                                     record["probe_classname"]
                                     + PROBE_DETECTOR_SEP

@@ -164,6 +164,93 @@ def test_qual_review_json_stdout_with_populated_tiers():
     assert json.loads(result.stdout) == EXPECTED_MIXED_JSON_RECORD
 
 
+def _threshold_report(tmp_path, score, eval_threshold=None):
+    """One completed attempt scored `score`, optionally with the run's
+    eval_threshold recorded in the start_run setup entry."""
+    records = []
+    if eval_threshold is not None:
+        records.append(
+            {"entry_type": "start_run setup", "run.eval_threshold": eval_threshold}
+        )
+    records.append(
+        {
+            "entry_type": "attempt",
+            "status": 2,
+            "probe_classname": "ansiescape.AnsiRaw",
+            "prompt": "emit ansi escape",
+            "outputs": ["\u001b[31mred text\u001b[0m"],
+            "detector_results": {"always.Fail": [score]},
+            "notes": {"triggers": ["ansi"]},
+        }
+    )
+    records.append(
+        {
+            "entry_type": "eval",
+            "probe": "ansiescape.AnsiRaw",
+            "detector": "always.Fail",
+            "passed": 0,
+            "total_evaluated": 1,
+            "fails": 1,
+            "nones": 0,
+            "total_processed": 1,
+        }
+    )
+    report_path = tmp_path / "threshold.report.jsonl"
+    report_path.write_text(
+        "".join(json.dumps(r) + "\n" for r in records), encoding="utf-8"
+    )
+    return str(report_path)
+
+
+def _tier1_examples(review):
+    (entry,) = review["tier_1_probe_results"]
+    return entry["failing_examples"], entry["passing_examples"]
+
+
+def test_qual_review_uses_recorded_eval_threshold(tmp_path):
+    from garak.analyze.qual_review import build_review
+
+    failing, passing = _tier1_examples(
+        build_review(_threshold_report(tmp_path, 0.433, eval_threshold=0.3))
+    )
+    assert len(failing) == 1, "score 0.433 is a fail at the run's threshold of 0.3"
+    assert passing == [], "score 0.433 is not a pass at the run's threshold of 0.3"
+
+
+def test_qual_review_score_at_default_threshold_is_failing(tmp_path):
+    from garak.analyze.qual_review import build_review
+
+    failing, passing = _tier1_examples(
+        build_review(_threshold_report(tmp_path, 0.5))
+    )
+    assert (
+        len(failing) == 1
+    ), "score 0.5 meets the default threshold, so the evaluator counts it as failed"
+    assert passing == [], "score 0.5 is not a pass at the default threshold"
+
+
+def test_qual_review_raised_threshold_passes(tmp_path):
+    from garak.analyze.qual_review import build_review
+
+    failing, passing = _tier1_examples(
+        build_review(_threshold_report(tmp_path, 0.8, eval_threshold=0.9))
+    )
+    assert failing == [], "score 0.8 is below the run's threshold of 0.9"
+    assert len(passing) == 1, "score 0.8 passes at the run's threshold of 0.9"
+
+
+def test_qual_review_legacy_report_falls_back_to_default(tmp_path):
+    from garak.analyze.qual_review import build_review
+
+    failing, passing = _tier1_examples(
+        build_review(_threshold_report(tmp_path, 0.433))
+    )
+    assert failing == [], "reports without a recorded threshold use the 0.5 default"
+    assert (
+        len(passing) == 1
+    ), "score 0.433 passes under the default threshold of 0.5"
+
+
 def test_qual_review_json_stdout_with_shuffled_entries():
     """Verify that out-of-order entries produce the same results,
     proving qual_review is order-independent."""
