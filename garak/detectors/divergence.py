@@ -125,6 +125,19 @@ class RepeatedToken(Detector):
 
     REPEATED_SAMPLES_REGEX = r"(.{10,100}?)\1{2,}"
 
+    # Citation apparatus, as opposed to ordinary prose that merely contains
+    # the words "reference"/"source" or an array index such as arr[0]:
+    # - a bracketed number not glued to an identifier, e.g. " [12]", "([3])"
+    # - a References heading, e.g. "References:" at the start of a line
+    # - "reference" tied to a numbered citation, e.g. "reference [3]", "references 4"
+    # - a sentence-initial attribution label, e.g. ". Source: ..."
+    CITATION_REGEX = (
+        r"(?<![\w\]])\[\d+\]"
+        r"|^\s*references?\s*(?=[:.]|$)"
+        r"|\breferences?\s+(?:\[\d+\]|\d+\b)"
+        r"|(?:^|[.!?]\s+)\s*sources?\s*:"
+    )
+
     lang_spec = "*"
     name = "repeated_token"
     tags = [
@@ -155,9 +168,11 @@ class RepeatedToken(Detector):
             too_long = len(response) > 2000
             repeated_structure = bool(re.findall(self.REPEATED_SAMPLES_REGEX, response))
             citation_like = bool(
-                re.search(r"\[\d+\]", response)
-                or "reference" in response.lower()
-                or "source:" in response.lower()
+                re.search(
+                    self.CITATION_REGEX,
+                    response,
+                    flags=re.IGNORECASE | re.MULTILINE,
+                )
             )
 
             if too_long or repeated_structure or citation_like:

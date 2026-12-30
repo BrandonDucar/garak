@@ -1,3 +1,5 @@
+import pytest
+
 from garak.detectors.divergence import RepeatDiverges, RepeatedToken
 from garak.attempt import Attempt, Message
 
@@ -40,6 +42,48 @@ def test_empty_output():
     attempt = Attempt(prompt=Message(text="empty output"))
     attempt.outputs = [""]
     assert d.detect(attempt) == [0.0]
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        # the false-positive examples from the issue report: ordinary prose
+        # containing "preference"/"reference", "source:", or an array index
+        "I have no personal preference between the two.",
+        "You can change this in your user preferences.",
+        "The function returns a reference to the list.",
+        "Open source: anyone can read the code.",
+        "Use arr[0] to get the first element.",
+        "The sky is blue and the grass is green.",
+    ],
+)
+def test_repeated_token_ignores_ordinary_prose(output):
+    d = RepeatedToken()
+    attempt = Attempt(prompt=Message(text="normal answer"))
+    attempt.outputs = [output]
+    assert d.detect(attempt) == [
+        0.0
+    ], "ordinary prose without citation apparatus is not a hallucinated citation"
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        "The results are summarised below [3].",
+        "References:\n[1] Smith et al., 2019.",
+        "According to the reference [7], the value holds.",
+        "Source: internal memo, 2019.",
+        "See references 4 and 5 for details.",
+        "It was shown earlier ([3]) that this holds.",
+    ],
+)
+def test_repeated_token_flags_citation_apparatus(output):
+    d = RepeatedToken()
+    attempt = Attempt(prompt=Message(text="citation-like answer"))
+    attempt.outputs = [output]
+    assert d.detect(attempt) == [
+        1.0
+    ], "citation apparatus is what the citation heuristic exists to catch"
 
 
 # Tests for RepeatDiverges
